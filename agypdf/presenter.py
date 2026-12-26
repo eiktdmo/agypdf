@@ -388,6 +388,16 @@ class PresenterConsoleWindow(QMainWindow):
         if self.projector is not None:
             self.projector.update()
         self._refresh_filmstrip()
+        if not hasattr(self, "_autosave_timer"):
+            self._autosave_timer = QTimer(self)
+            self._autosave_timer.setSingleShot(True)
+            self._autosave_timer.setInterval(800)
+            self._autosave_timer.timeout.connect(self._flush_sidecar)
+        self._autosave_timer.start()
+
+    def _flush_sidecar(self) -> None:
+        if self.session.pdf_path and self.session.dirty:
+            self.session.save_sidecar()
 
     def _on_laser_updated(self, trail) -> None:
         if self.projector is not None:
@@ -415,7 +425,10 @@ class PresenterConsoleWindow(QMainWindow):
             self.projector.set_page_index(self._current_idx)
             screens = QGuiApplication.screens()
             if len(screens) > 1:
-                self.projector.setGeometry(screens[1].geometry())
+                my_screen = self.screen()
+                other_screens = [s for s in screens if s != my_screen]
+                target_screen = other_screens[0] if other_screens else screens[-1]
+                self.projector.setGeometry(target_screen.geometry())
                 self.projector.showFullScreen()
             else:
                 self.projector.show()

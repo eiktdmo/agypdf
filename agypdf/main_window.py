@@ -1065,13 +1065,23 @@ class AgyPdfMainWindow(QMainWindow):
             parent=None,
             session=self.session,
             original_pdf_images=self._original_pages,
-            start_index=0,
+            start_index=self._current_page_idx,
         )
         self._presenter_win.setWindowModality(Qt.WindowModality.NonModal)
         self._presenter_win.show()
         return self._presenter_win
 
     def closeEvent(self, event) -> None:
+        pres = getattr(self, "_presenter_win", None)
+        if pres is not None:
+            try:
+                proj = getattr(pres, "projector", None)
+                if proj is not None:
+                    proj.close()
+                pres.close()
+            except Exception:
+                pass
+            self._presenter_win = None
         self.save_sidecar_if_dirty()
         if self._ipc_server:
             self._ipc_server.close()

@@ -208,9 +208,15 @@ class CanvasImage:
     def to_qimage(self) -> QImage:
         if not self.png_b64:
             return QImage()
+        cached_key = getattr(self, "_cached_b64_key", None)
+        cached_img = getattr(self, "_cached_qimage", None)
+        if cached_key == self.png_b64 and cached_img is not None and not cached_img.isNull():
+            return cached_img
         raw = base64.b64decode(self.png_b64.encode("ascii"))
         img = QImage()
         img.loadFromData(raw, "PNG")
+        object.__setattr__(self, "_cached_b64_key", self.png_b64)
+        object.__setattr__(self, "_cached_qimage", img)
         return img
 
     def to_dict(self) -> dict[str, Any]:
@@ -527,7 +533,7 @@ class DocumentSession:
                 continue
             best_pos = min(unmatched_old, key=lambda oi: abs((old_groups[oi][0].pdf_page_index or oi) - new_idx))
             old_page, followers = old_groups[best_pos]
-            if old_page.has_annotations():
+            if old_page.has_annotations() or followers:
                 matched_new[new_idx] = (old_page, followers)
                 unmatched_old.remove(best_pos)
                 report.edited_preserved += 1
@@ -568,12 +574,15 @@ class DocumentSession:
         target = Path(path) if path else (self.sidecar_path_for(self.pdf_path) if self.pdf_path else None)
         if target is None:
             return None
-        target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_suffix(target.suffix + ".tmp")
-        tmp.write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
-        os.replace(str(tmp), str(target))
-        self.dirty = False
-        return target
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_suffix(target.suffix + ".tmp")
+            tmp.write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
+            os.replace(str(tmp), str(target))
+            self.dirty = False
+            return target
+        except OSError:
+            return None
 
     def load_sidecar(
         self,

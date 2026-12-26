@@ -156,6 +156,9 @@ def _render_via_pdflatex(expr: str, color_hex: str, dpi: int) -> QImage | None:
     except ImportError:
         return None
 
+    _FORBIDDEN_TEX = ("\\write18", "\\input", "\\include", "\\openin", "\\openout", "\\catcode", "\\verbatiminput")
+    if any(tok in expr.lower() for tok in _FORBIDDEN_TEX):
+        return None
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         tex_file = tmp_path / "eq.tex"
@@ -163,7 +166,7 @@ def _render_via_pdflatex(expr: str, color_hex: str, dpi: int) -> QImage | None:
         tex_file.write_text(tex_src, encoding="utf-8")
         try:
             res = subprocess.run(
-                [pdflatex, "-interaction=nonstopmode", "-halt-on-error", "eq.tex"],
+                [pdflatex, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "eq.tex"],
                 cwd=str(tmp_path),
                 capture_output=True,
                 timeout=6,

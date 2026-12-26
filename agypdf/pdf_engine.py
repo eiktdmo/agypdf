@@ -161,6 +161,106 @@ def render_pdf_pages(
     return images
 
 
+def extract_pdf_toc(pdf_path: Path) -> list[tuple[int, str, int]]:
+    """Extract PDF Table of Contents as (level, title, 0-based page_index)."""
+    try:
+        import pypdfium2 as pdfium  # type: ignore[import-not-found]
+
+        doc = pdfium.PdfDocument(str(pdf_path))
+        try:
+            out: list[tuple[int, str, int]] = []
+            for item in doc.get_toc():
+                try:
+                    lvl = int(getattr(item, "level", 0) or 0)
+                    title = str(getattr(item, "title", "") or "").strip()
+                    pidx = getattr(item, "page_index", None)
+                    if title and isinstance(pidx, int) and pidx >= 0:
+                        out.append((lvl, title, pidx))
+                except Exception:
+                    continue
+            return out
+        finally:
+            if hasattr(doc, "close"):
+                doc.close()
+    except Exception:
+        return []
+
+
+def extract_page_text(pdf_path: Path, page_index: int) -> str:
+    """Extract plain text from a single 0-based PDF page."""
+    try:
+        import pypdfium2 as pdfium  # type: ignore[import-not-found]
+
+        doc = pdfium.PdfDocument(str(pdf_path))
+        try:
+            if not (0 <= page_index < len(doc)):
+                return ""
+            tp = doc[page_index].get_textpage()
+            try:
+                return tp.get_text_range() or ""
+            finally:
+                if hasattr(tp, "close"):
+                    tp.close()
+        finally:
+            if hasattr(doc, "close"):
+                doc.close()
+    except Exception:
+        return ""
+
+
+def search_pdf_text(
+    pdf_path: Path, query: str, max_hits: int = 300
+) -> list[tuple[int, float, float, float, float]]:
+    """Search PDF text and return normalized (page_idx, x, y, w, h) match rects (top-left origin)."""
+    q = query.strip()
+    if not q:
+        return []
+    hits: list[tuple[int, float, float, float, float]] = []
+    try:
+        import pypdfium2 as pdfium  # type: ignore[import-not-found]
+
+        doc = pdfium.PdfDocument(str(pdf_path))
+        try:
+            for pidx in range(len(doc)):
+                if len(hits) >= max_hits:
+                    break
+                page = doc[pidx]
+                pw, ph = page.get_size()
+                pw = max(1.0, float(pw))
+                ph = max(1.0, float(ph))
+                tp = page.get_textpage()
+                try:
+                    searcher = tp.search(q, match_case=False, match_whole_word=False)
+                    while len(hits) < max_hits:
+                        m = searcher.get_next()
+                        if m is None:
+                            break
+                        char_idx, count = m
+                        rect_added = False
+                        try:
+                            for r_idx in range(tp.count_rects(char_idx, count)):
+                                l, b, r, t = tp.get_rect(r_idx)
+                                nx = max(0.0, min(1.0, l / pw))
+                                ny = max(0.0, min(1.0, 1.0 - t / ph))
+                                nw = max(0.005, min(1.0 - nx, (r - l) / pw))
+                                nh = max(0.005, min(1.0 - ny, (t - b) / ph))
+                                hits.append((pidx, nx, ny, nw, nh))
+                                rect_added = True
+                        except Exception:
+                            pass
+                        if not rect_added:
+                            hits.append((pidx, 0.05, 0.05, 0.9, 0.04))
+                finally:
+                    if hasattr(tp, "close"):
+                        tp.close()
+        finally:
+            if hasattr(doc, "close"):
+                doc.close()
+    except Exception:
+        return []
+    return hits
+
+
 def extract_pdf_text(pdf_path: Path, max_pages: int = 40) -> tuple[str, int]:
     """Extract text and page count from a PDF using pypdfium2, fitz, or pdftotext."""
     try:

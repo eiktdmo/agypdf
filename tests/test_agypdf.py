@@ -154,7 +154,7 @@ def test_main_window_presenter_compare_and_theme(qapp, tmp_path: Path):
         # Presenter console
         pres = win.launch_presenter()
         assert pres is not None
-        assert pres._current_idx == 0
+        assert pres._current_idx == win._current_page_idx
         pres.next_slide()
         assert pres._current_idx == 1
         pres_out = pres.export_lecture_pdf(tmp_path / "lecture_out.pdf")
